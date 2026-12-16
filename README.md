@@ -28,6 +28,33 @@ ctest --test-dir build --output-on-failure
 
 On Windows, the executable will normally be under `build/Debug/` or `build/Release/`, depending on the generator.
 
+
+## Example execution
+
+Running the included example:
+
+```bash
+./build/gridrule_cli examples/repositioning.json
+```
+
+Produces the following board transformation:
+
+```text
+Initial level 0:
+........
+.P......
+...B....
+........
+
+Applied rule 'diagonal_reposition': 1 match(es)
+........
+..P.....
+....B...
+........
+```
+
+The rule identifies a player and box in a specified two-dimensional arrangement, then repositions them according to the replacement pattern.
+
 ## Game-definition format
 
 A game definition contains three top-level sections: `objects`, `levels`, and `rules`. The following example declares three object types, two board layouts, and a rule that repositions a player and a box when they appear in a specified 2D arrangement.
@@ -81,6 +108,35 @@ Rules in a game definition are then applied sequentially, with each rule observi
 
 These semantics make rule application deterministic and are part of the engine's current execution model.
 
+## Implementation details
+
+### Board representation
+
+The board is stored as a contiguous, one-dimensional `std::vector<char>` alongside its width and height. Two-dimensional coordinates are mapped to linear indices using:
+
+\[
+\text{index}(x,y) = y \times \text{width} + x
+\]
+
+This provides a simple representation for accessing and modifying individual cells while retaining the ability to construct and display boards as rows of characters.
+
+### Pattern matching
+
+For each rule, the engine enumerates every valid origin at which the rectangular match pattern can fit within the board. Candidate origins are visited in row-major order.
+
+At each origin, the engine compares the pattern against the corresponding board region. Exact symbols must match their corresponding cells, while `?` acts as a wildcard that accepts any cell.
+
+### Overlap resolution and replacement
+
+Accepted matches reserve their entire rectangular regions using a board-sized occupancy mask. If a subsequent candidate intersects an already reserved region, it is skipped.
+
+Matches are discovered against an immutable snapshot of the board. Once discovery is complete, replacements for all accepted matches are applied to a separate result board. This prevents earlier replacements from affecting the detection of later matches within the same rule.
+
+Within replacement patterns, `?` preserves the original cell value, while other symbols overwrite the corresponding cell.
+
+This separates match discovery from modification and makes the outcome deterministic under the engine's row-major conflict-resolution policy.
+
+
 ## Project structure
 
 - `include/gridrule/engine.hpp`: board and rule interfaces
@@ -90,6 +146,24 @@ These semantics make rule application deterministic and are part of the engine's
 - `src/main.cpp`: command-line runner
 - `examples/repositioning.json`: sample game definition
 - `tests/engine_tests.cpp`: automated engine tests
+
+
+## Testing
+
+GridRule includes an automated test executable built through CMake and registered with CTest.
+
+The current test suite covers:
+
+- **Two-dimensional matching and replacement:** Verifies that rectangular patterns spanning multiple rows and columns are matched and replaced correctly.
+- **Wildcard matching and preservation:** Verifies that wildcards match arbitrary board cells and preserve their original values during replacement.
+- **Greedy overlap resolution:** Verifies that accepted matches reserve their regions and prevent subsequent overlapping matches.
+- **Patterns larger than the board:** Verifies that patterns that cannot fit within the board produce no matches.
+
+Run the test suite from the build directory with:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
 
 ## Design
 
